@@ -38,7 +38,7 @@ resource "aws_route_table" "gatus_routetable" {
 resource "aws_route" "r" {
   route_table_id         = aws_route_table.gatus_routetable.id
   destination_cidr_block = "0.0.0.0/0"
-  gateway_id = aws_internet_gateway.gatus_gw.id
+  gateway_id             = aws_internet_gateway.gatus_gw.id
 
 }
 

@@ -7,3 +7,7 @@ module "vpc" {
   subnet_b_availability_zone = var.subnet_b_availability_zone
 }
 
+module "security_groups" {
+  source = "./modules/security_groups"
+  vpc_id = module.vpc.vpc_id
+}
