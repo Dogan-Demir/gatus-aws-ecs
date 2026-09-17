@@ -19,6 +19,9 @@ variable "subnet_b_availability_zone" {
   default = "eu-west-2b"
 }
 
-
+variable "repo_name" {
+  type    = string
+  default = "gatus"
+}
 
 
