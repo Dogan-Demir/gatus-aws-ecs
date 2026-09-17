@@ -1,0 +1,12 @@
+output "vpc_id" {
+  description = "ID of the VPC"
+  value       = module.vpc.vpc_id
+}
+output "subnet_a_id" {
+  description = "ID of subnet A"
+  value       = module.vpc.subnet_a_id
+}
+output "subnet_b_id" {
+  description = "ID of subnet b"
+  value       = module.vpc.subnet_b_id
+}
