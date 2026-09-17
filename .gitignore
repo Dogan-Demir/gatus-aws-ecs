@@ -19,3 +19,6 @@ node_modules
 gatus
 config/config.yml
 config.yaml
+
+# terraform 
+infra/.terraform/
