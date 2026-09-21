@@ -24,4 +24,35 @@ variable "repo_name" {
   default = "gatus"
 }
 
+variable "memory_amount" {
+  type = number
+  default = 512
+} 
+variable "cpu_amount" {
+  type = number
+  default = 256
+}
+
+variable "service_name" {
+  type = string
+  default = "gatus-service"
+}
+variable "image_tag" {
+  type = string
+  default = "gatus-v2"
+}
+variable "container_port" {
+  type = number
+  default = 8080
+}
+
+variable "desired_task_count" {
+  type = number
+  default = 1
+}
+
+variable "cluster_name" {
+  type = string
+  default = "gatus-cluster"
+}
 
