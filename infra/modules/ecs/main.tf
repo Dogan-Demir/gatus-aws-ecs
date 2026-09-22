@@ -77,4 +77,9 @@ resource "aws_ecs_service" "gatus-service" {
     security_groups  = [var.ecs_sg]
     assign_public_ip = true
   }
+  load_balancer {
+    target_group_arn = var.target_group_arn
+    container_name   = "gatus"
+    container_port   = var.container_port
+  }
 }

@@ -31,3 +31,6 @@ variable "container_port" {
 variable "desired_task_count" {
   type = number
 }
+variable "target_group_arn" {
+  type = string
+}

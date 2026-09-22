@@ -25,34 +25,42 @@ variable "repo_name" {
 }
 
 variable "memory_amount" {
-  type = number
+  type    = number
   default = 512
-} 
+}
 variable "cpu_amount" {
-  type = number
+  type    = number
   default = 256
 }
 
 variable "service_name" {
-  type = string
+  type    = string
   default = "gatus-service"
 }
 variable "image_tag" {
-  type = string
+  type    = string
   default = "gatus-v2"
 }
 variable "container_port" {
-  type = number
+  type    = number
   default = 8080
 }
 
 variable "desired_task_count" {
-  type = number
+  type    = number
   default = 1
 }
 
 variable "cluster_name" {
-  type = string
+  type    = string
   default = "gatus-cluster"
 }
 
+variable "domain_name" {
+  type    = string
+  default = "gatus.dogandevops.uk"
+}
+variable "cloudflare_api_token" {
+  type      = string
+  sensitive = true
+}

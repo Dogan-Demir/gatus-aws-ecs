@@ -16,16 +16,45 @@ module "ecr" {
   repo_name = var.repo_name
 }
 module "ecs" {
-  source = "./modules/ecs"
-  subnet_a = module.vpc.subnet_a_id
-  subnet_b = module.vpc.subnet_b_id
-  ecs_sg = module.security_groups.ecs_sg_id
-  ecr_repo = module.ecr.repo_uri
-  memory_amount = var.memory_amount
-  cpu_amount =var.cpu_amount
-  service_name = var.service_name
-  image_tag = var.image_tag
-  container_port = var.container_port
+  source             = "./modules/ecs"
+  subnet_a           = module.vpc.subnet_a_id
+  subnet_b           = module.vpc.subnet_b_id
+  ecs_sg             = module.security_groups.ecs_sg_id
+  ecr_repo           = module.ecr.repo_uri
+  memory_amount      = var.memory_amount
+  cpu_amount         = var.cpu_amount
+  service_name       = var.service_name
+  image_tag          = var.image_tag
+  container_port     = var.container_port
   desired_task_count = var.desired_task_count
-  cluster_name = var.cluster_name
+  cluster_name       = var.cluster_name
+  target_group_arn   = module.gatus-alb.target_group_arn
+}
+module "gatus-alb" {
+  source          = "./modules/alb"
+  alb_sg_id       = module.security_groups.alb_sg_id
+  subnets_id      = [module.vpc.subnet_a_id, module.vpc.subnet_b_id]
+  vpc_id          = module.vpc.vpc_id
+  certificate_arn = module.certificate_gatus.certificate_arn
+}
+module "certificate_gatus" {
+  source             = "./modules/acm"
+  domain_name        = var.domain_name
+  cloudflare_zone_id = data.cloudflare_zone.zone_id.id
+}
+
+data "cloudflare_zone" "zone_id" {
+  filter = {
+    name = "dogandevops.uk"
+  }
+}
+resource "cloudflare_dns_record" "gatus" {
+  zone_id = data.cloudflare_zone.zone_id.id
+
+  name    = "gatus"
+  type    = "CNAME"
+  content = module.gatus-alb.alb_dns_name
+
+  ttl     = 300
+  proxied = false
 }
