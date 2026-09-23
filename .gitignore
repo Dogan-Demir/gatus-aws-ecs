@@ -22,3 +22,5 @@ config.yaml
 
 # terraform 
 infra/.terraform/
+*.tfstate
+*.tfstate.*
