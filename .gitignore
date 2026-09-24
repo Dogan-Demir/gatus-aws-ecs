@@ -17,8 +17,8 @@ node_modules
 *.db-shm
 *.db-wal
 gatus
-config/config.yml
-config.yaml
+# config/config.yml
+# config.yaml
 
 # terraform 
 infra/.terraform/
