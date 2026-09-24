@@ -25,35 +25,21 @@ jobs:
       - name: build docker image and tag it 
         run: docker build -t gatus:$GITHUB_SHA .
 
-      - name: debug OIDC
-        run: |
-          echo "Repository: $GITHUB_REPOSITORY"
-          echo "Ref: $GITHUB_REF"
-          echo "Event: $GITHUB_EVENT_NAME"
-      
-      - name: debug OIDC claims
-        env:
-          ACTIONS_ID_TOKEN_REQUEST_URL: ${{ env.ACTIONS_ID_TOKEN_REQUEST_URL }}
-          ACTIONS_ID_TOKEN_REQUEST_TOKEN: ${{ env.ACTIONS_ID_TOKEN_REQUEST_TOKEN }}
-        run: |
-          TOKEN=$(curl -s \
-            -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" \
-            "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" \
-            | jq -r '.value')
-
-          echo "$TOKEN" | cut -d '.' -f2 | base64 -d | jq '{iss, sub, aud, repository, repository_id, repository_owner, repository_owner_id, ref}'
-            
       - name: configure aws credentials
         uses: aws-actions/configure-aws-credentials@v6.3.0
         with:
           role-to-assume: "arn:aws:iam::647932856976:role/gatus-application-pipeline"
           aws-region: "eu-west-2"
 
-      - name: confirming login
-        run: aws sts get-caller-identity
+      - name: login to ecr 
+        id: login-ecr
+        uses: aws-actions/amazon-ecr-login@v2
       
+      - name: tag image
+        run: docker tag gatus:$GITHUB_SHA 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:$GITHUB_SHA
   
-
+      - name: push the image to ecr
+        run: docker push 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:$GITHUB_SHA
       
         
 
