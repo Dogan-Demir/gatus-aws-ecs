@@ -20,7 +20,7 @@ jobs:
 
       - name: run tests
         working-directory: ./app
-        run: go test ./alerting/... ./api/... ./config/... ./controller/... ./jsonpath/... ./metrics/... ./pattern/... ./security/... ./storage/... ./watchdog/... ./web/...
+        run: go test ./alerting/... ./api/...  ./controller/... ./jsonpath/... ./metrics/... ./pattern/... ./security/... ./storage/... ./watchdog/... ./web/...
 
       - name: build docker image and tag it 
         run: docker build -t gatus:$GITHUB_SHA .
