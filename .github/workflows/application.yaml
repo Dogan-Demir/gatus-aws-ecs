@@ -1,0 +1,40 @@
+name: ci
+on: [push,workflow_dispatch]
+
+permissions:
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v7
+
+      - name: set up the environment
+        uses: actions/setup-go@v7
+        with:
+          go-version: '1.26.3'
+
+      - name: run tests
+        working-directory: ./app
+        run: go test ./...
+
+      - name: build docker image and tag it 
+        run: docker build -t gatus:$GITHUB_SHA .
+      
+      - name: configure aws credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: "arn:aws:iam::647932856976:role/gatus-application-pipeline"
+          aws-region: "eu-west-2"
+
+      - name: confirming login
+        run: aws sts get-caller-identity
+      
+  
+
+      
+        
+
+  
