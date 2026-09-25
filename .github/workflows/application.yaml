@@ -41,6 +41,20 @@ jobs:
       - name: push the image to ecr
         run: docker push 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:$GITHUB_SHA
       
+      - name: render task defenition
+        id: render-task-definition
+        uses: aws-actions/amazon-ecs-render-task-definition@v1
+        with:
+          task-definition: task-definition.json
+          container-name: gatus
+          image: 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:$GITHUB_SHA
+      - name: deploy to ecs
+        uses: aws-actions/amazon-ecs-deploy-task-definition@v2
+        with: 
+          task-definition: ${{ steps.render-task-definition.outputs.task-definition }}
+          service: gatus-service
+          cluster: gatus-cluster
+
         
 
   
