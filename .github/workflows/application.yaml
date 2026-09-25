@@ -47,7 +47,7 @@ jobs:
         with:
           task-definition: task-definition.json
           container-name: gatus
-          image: 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:$GITHUB_SHA
+          image: 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:${{ github.sha }}
       - name: deploy to ecs
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with: 
