@@ -60,7 +60,4 @@ variable "domain_name" {
   type    = string
   default = "gatus.dogandevops.uk"
 }
-variable "cloudflare_api_token" {
-  type      = string
-  sensitive = true
-}
+
