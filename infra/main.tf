@@ -38,23 +38,25 @@ module "gatus-alb" {
   certificate_arn = module.certificate_gatus.certificate_arn
 }
 module "certificate_gatus" {
-  source             = "./modules/acm"
-  domain_name        = var.domain_name
-  cloudflare_zone_id = data.cloudflare_zone.zone_id.id
+  source          = "./modules/acm"
+  domain_name     = var.domain_name
+  route53_zone_id = aws_route53_zone.main.zone_id
 }
 
-data "cloudflare_zone" "zone_id" {
-  filter = {
-    name = "dogandevops.uk"
+
+
+resource "aws_route53_zone" "main" {
+  name = "dogandevops.uk"
+}
+
+
+resource "aws_route53_record" "route53_record" {
+  name    = "gatus.dogandevops.uk"
+  zone_id = aws_route53_zone.main.zone_id
+  type    = "A"
+  alias {
+    name                   = module.gatus-alb.alb_dns_name
+    zone_id                = module.gatus-alb.alb_zone_id
+    evaluate_target_health = true
   }
-}
-resource "cloudflare_dns_record" "gatus" {
-  zone_id = data.cloudflare_zone.zone_id.id
-
-  name    = "gatus"
-  type    = "CNAME"
-  content = module.gatus-alb.alb_dns_name
-
-  ttl     = 300
-  proxied = false
 }

@@ -4,7 +4,7 @@ variable "domain_name" {
 # variable "validation_record_fqdns" {
 #   type = list(string)
 # }
-variable "cloudflare_zone_id" {
-  type = string
 
+variable "route53_zone_id" {
+  type = string
 }

@@ -4,3 +4,6 @@ output "target_group_arn" {
 output "alb_dns_name" {
   value = aws_alb.gatus_alb.dns_name
 }
+output "alb_zone_id" {
+  value = aws_alb.gatus_alb.zone_id
+}

@@ -67,8 +67,11 @@ resource "aws_cloudwatch_log_group" "gatus" {
 # The ecs service 
 
 resource "aws_ecs_service" "gatus-service" {
-  name            = var.service_name
-  cluster         = aws_ecs_cluster.gatus-cluster.id
+  name    = var.service_name
+  cluster = aws_ecs_cluster.gatus-cluster.id
+  lifecycle {
+    ignore_changes = [task_definition]
+  }
   task_definition = aws_ecs_task_definition.gatus-task.arn
   desired_count   = var.desired_task_count
   launch_type     = "FARGATE"
