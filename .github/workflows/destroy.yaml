@@ -1,0 +1,39 @@
+name: terraform-destroy-pipeline
+on: [workflow_dispatch]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform-destroy:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./infra
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v7
+
+      - name: install terraform cli 
+        uses: hashicorp/setup-terraform@v4
+    
+      - name: configure aws credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: "arn:aws:iam::647932856976:role/gatus-terraform-pipeline"
+          aws-region: "eu-west-2"
+
+
+
+      - name: terraform init
+        run: terraform init -input=false
+
+      - name: terraform destroy 
+        run: terraform destroy -input=false -auto-approve
+      
+
+      
+
+
+
