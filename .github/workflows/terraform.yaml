@@ -19,5 +19,5 @@ jobs:
           aws-region: "eu-west-2"
       
       - name: confirming aws credentials
-        run: aws stst get-caller-identity
+        run: aws sts get-caller-identity
 
