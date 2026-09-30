@@ -8,16 +8,39 @@ permissions:
 jobs:
   terraform-check:
     runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./infra
     steps:
       - name: checkout code
         uses: actions/checkout@v7
+
+      - name: install terraform cli 
+        uses: hashicorp/setup-terraform@v4
     
       - name: configure aws credentials
         uses: aws-actions/configure-aws-credentials@v6.3.0
         with:
           role-to-assume: "arn:aws:iam::647932856976:role/gatus-terraform-pipeline"
           aws-region: "eu-west-2"
+
+
+
+      - name: terraform init
+        run: terraform init -input=false
+
+      - name: terraform validate
+        run: terraform validate  -no-color
+
+      - name: terraform plan
+        run: terraform plan -no-color -input=false
+
+      - name: terraform apply
+        if: github.event_name == "push" && github.ref == "refs/heads/main"
+        run: terraform apply -input=false
+        
+
       
-      - name: confirming aws credentials
-        run: aws sts get-caller-identity
+
+
 
