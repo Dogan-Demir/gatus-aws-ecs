@@ -1,1 +1,23 @@
-# 
+name: terraform-pipeline
+on: [push,workflow_dispatch]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform-check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: checkout code
+        uses: actions/checkout@v7
+    
+      - name: configure aws credentials
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: "arn:aws:iam::647932856976:role/gatus-terraform-pipeline"
+          aws-region: "eu-west-2"
+      
+      - name: confirming aws credentials
+        run: aws stst get-caller-identity
+
