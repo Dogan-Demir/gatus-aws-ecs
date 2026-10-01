@@ -98,3 +98,6 @@ jobs:
 
           echo "Application failed to become healthy."
           exit 1
+
+
+          # this comment is so i can test the pipeline via a git push
