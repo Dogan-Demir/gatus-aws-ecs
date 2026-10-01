@@ -11,5 +11,5 @@ output "subnet_b_id" {
   value       = module.vpc.subnet_b_id
 }
 output "route53_nameservers" {
-  value = aws_route53_zone.main.name_servers
+  value = data.aws_route53_zone.main.name_servers
 }

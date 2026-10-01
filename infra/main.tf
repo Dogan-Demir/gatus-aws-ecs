@@ -40,19 +40,19 @@ module "gatus-alb" {
 module "certificate_gatus" {
   source          = "./modules/acm"
   domain_name     = var.domain_name
-  route53_zone_id = aws_route53_zone.main.zone_id
+  route53_zone_id = data.aws_route53_zone.main.zone_id
 }
 
 
 
-resource "aws_route53_zone" "main" {
+data "aws_route53_zone" "main" {
   name = "dogandevops.uk"
 }
 
 
 resource "aws_route53_record" "route53_record" {
   name    = "gatus.dogandevops.uk"
-  zone_id = aws_route53_zone.main.zone_id
+  zone_id = data.aws_route53_zone.main.zone_id
   type    = "A"
   alias {
     name                   = module.gatus-alb.alb_dns_name
