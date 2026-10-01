@@ -39,6 +39,7 @@ resource "aws_ecs_task_definition" "gatus-task" {
 }
 
 resource "aws_iam_role" "ecs_task_execution_role" {
+  name = "gatus-ecs-execution-role"
   assume_role_policy = jsonencode({
 
     Version = "2012-10-17"
