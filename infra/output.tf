@@ -13,3 +13,6 @@ output "subnet_b_id" {
 output "route53_nameservers" {
   value = data.aws_route53_zone.main.name_servers
 }
+output "ecs_execution_role_arn" {
+  value = module.ecs.execution_role_arn
+}
