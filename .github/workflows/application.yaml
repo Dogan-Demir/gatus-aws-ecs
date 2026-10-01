@@ -1,5 +1,6 @@
 name: ci
-on: 
+
+on:
   workflow_dispatch:
   workflow_run:
     workflows: ["terraform-pipeline"]
@@ -10,20 +11,26 @@ permissions:
   contents: read
   id-token: write
 
-
 jobs:
   build:
     if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
+
     steps:
       - name: checkout code
         uses: actions/checkout@v7
         with:
-          ref: ${{ github.event.workflow_run.head_sha }}
-          # ading terraform
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+
       - name: install terraform cli
-        uses: hashicorp/setup-terraform@v4 
-      
+        uses: hashicorp/setup-terraform@v4
+
+      - name: configure aws credentials for terraform
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: "arn:aws:iam::647932856976:role/gatus-terraform-pipeline"
+          aws-region: "eu-west-2"
+
       - name: terraform init
         working-directory: ./infra
         run: terraform init -input=false
@@ -33,6 +40,12 @@ jobs:
         working-directory: ./infra
         run: echo "execution_role_arn=$(terraform output -raw ecs_execution_role_arn)" >> "$GITHUB_OUTPUT"
 
+      - name: configure aws credentials for application
+        uses: aws-actions/configure-aws-credentials@v6.3.0
+        with:
+          role-to-assume: "arn:aws:iam::647932856976:role/gatus-application-pipeline"
+          aws-region: "eu-west-2"
+
       - name: set up the environment
         uses: actions/setup-go@v7
         with:
@@ -40,28 +53,22 @@ jobs:
 
       - name: run tests
         working-directory: ./app
-        run: go test ./alerting/... ./api/...  ./controller/... ./jsonpath/... ./metrics/... ./pattern/... ./security/... ./storage/... ./watchdog/... ./web/...
+        run: go test ./alerting/... ./api/... ./controller/... ./jsonpath/... ./metrics/... ./pattern/... ./security/... ./storage/... ./watchdog/... ./web/...
 
-      - name: build docker image and tag it 
+      - name: build docker image and tag it
         run: docker build -t gatus:$GITHUB_SHA .
 
-      - name: configure aws credentials
-        uses: aws-actions/configure-aws-credentials@v6.3.0
-        with:
-          role-to-assume: "arn:aws:iam::647932856976:role/gatus-application-pipeline"
-          aws-region: "eu-west-2"
-
-      - name: login to ecr 
+      - name: login to ecr
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
-      
+
       - name: tag image
         run: docker tag gatus:$GITHUB_SHA 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:$GITHUB_SHA
-  
+
       - name: push the image to ecr
         run: docker push 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:$GITHUB_SHA
-      
-      - name: render task defenition
+
+      - name: render task definition
         id: render-task-definition
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
@@ -72,14 +79,10 @@ jobs:
 
       - name: deploy to ecs
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
-        with: 
+        with:
           task-definition: ${{ steps.render-task-definition.outputs.task-definition }}
           service: gatus-service
           cluster: gatus-cluster
-      
+
       - name: post deployment health check
         run: curl --fail https://gatus.dogandevops.uk/health
-
-        
-
-  
