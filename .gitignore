@@ -24,3 +24,5 @@ gatus
 infra/.terraform/
 *.tfstate
 *.tfstate.*
+
+app/.examples/
