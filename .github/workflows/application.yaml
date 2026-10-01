@@ -20,6 +20,18 @@ jobs:
         uses: actions/checkout@v7
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+          # ading terraform
+      - name: install terraform cli
+        uses: hashicorp/setup-terraform@v4 
+      
+      - name: terraform init
+        working-directory: ./infra
+        run: terraform init -input=false
+
+      - name: get execution role arn
+        id: terraform-output
+        working-directory: ./infra
+        run: echo "execution_role_arn=$(terraform output -raw ecs_execution_role_arn)" >> "$GITHUB_OUTPUT"
 
       - name: set up the environment
         uses: actions/setup-go@v7
@@ -56,6 +68,8 @@ jobs:
           task-definition: task-definition.json
           container-name: gatus
           image: 647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:${{ github.sha }}
+          execution-role-arn: ${{ steps.terraform-output.outputs.execution_role_arn }}
+
       - name: deploy to ecs
         uses: aws-actions/amazon-ecs-deploy-task-definition@v2
         with: 

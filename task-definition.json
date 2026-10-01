@@ -29,7 +29,6 @@
         }
     ],
     "family": "gatus-service",
-    "executionRoleArn": "arn:aws:iam::647932856976:role/terraform-0e3dc0cefc7cdfa8bb7fb88e43",
     "networkMode": "awsvpc",
     "revision": 1,
     "volumes": [],
