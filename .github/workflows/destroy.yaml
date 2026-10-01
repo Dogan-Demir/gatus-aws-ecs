@@ -32,9 +32,6 @@ jobs:
       - name: terraform plan destroy
         run: terraform plan -destroy -input=false
 
-      - name: terraform destroy
-        run: terraform destroy -input=false -auto-approve
-
       - name: terraform destroy 
         run: terraform destroy -input=false -auto-approve
       
