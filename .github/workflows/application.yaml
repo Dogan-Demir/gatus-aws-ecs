@@ -1,5 +1,10 @@
 name: ci
-on: [push,workflow_dispatch]
+on: 
+  workflow_dispatch:
+  workflow_run:
+    workflows: ["terraform-pipeline"]
+    types:
+      - completed
 
 permissions:
   contents: read
@@ -8,10 +13,13 @@ permissions:
 
 jobs:
   build:
+    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: checkout code
         uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: set up the environment
         uses: actions/setup-go@v7
