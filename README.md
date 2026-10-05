@@ -8,50 +8,7 @@ The main goal was to build and understand the complete path from application cod
 
 ## Architecture
 
-```text
-                    ┌──────────────────────┐
-                    │      Developer       │
-                    │   Git push / PR      │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │    GitHub Actions    │
-                    │                      │
-                    │  Go tests             │
-                    │  Docker build        │
-                    │  AWS OIDC            │
-                    │  ECR push             │
-                    │  ECS deployment      │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │      Amazon ECR      │
-                    │                      │
-                    │   Gatus container    │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │     ECS Fargate      │
-                    │                      │
-                    │   Gatus service      │
-                    │      :8080           │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                    ┌──────────────────────┐
-                    │ Application Load     │
-                    │ Balancer             │
-                    │                      │
-                    │ HTTP → HTTPS         │
-                    │ HTTPS → :8080        │
-                    └──────────┬───────────┘
-                               │
-                               ▼
-                 https://gatus.dogandevops.uk
-```
+# image to add
 
 The AWS infrastructure is built in `eu-west-2` and includes:
 
