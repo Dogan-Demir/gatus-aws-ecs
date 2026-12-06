@@ -1,10 +1,7 @@
 module "vpc" {
-  source                     = "./modules/vpc"
-  vpc_cidr                   = var.vpc_cidr
-  subnet_a_cidr              = var.subnet_a_cidr
-  subnet_b_cidr              = var.subnet_b_cidr
-  subnet_a_availability_zone = var.subnet_a_availability_zone
-  subnet_b_availability_zone = var.subnet_b_availability_zone
+  source   = "./modules/vpc"
+  vpc_cidr = var.vpc_cidr
+  azs      = var.azs
 }
 
 module "security_groups" {
@@ -18,7 +15,7 @@ module "ecr" {
 module "ecs" {
   source             = "./modules/ecs"
   subnet_a           = module.vpc.subnet_a_id
-  subnet_b           = module.vpc.subnet_b_id
+  subnet_b           = module.vpc.private_subnet_ids
   ecs_sg             = module.security_groups.ecs_sg_id
   ecr_repo           = module.ecr.repo_uri
   memory_amount      = var.memory_amount
