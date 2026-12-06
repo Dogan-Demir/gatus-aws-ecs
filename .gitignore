@@ -26,3 +26,5 @@ infra/.terraform/
 *.tfstate.*
 
 app/.examples/
+# personal notes
+IMPROVEMENTS.md
