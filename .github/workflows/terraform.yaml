@@ -1,6 +1,9 @@
 name: terraform-pipeline
 on: 
   push:
+    paths-ignore:
+      - '**.md'
+      - 'images/**'
     branches:
       - main
   workflow_dispatch:
