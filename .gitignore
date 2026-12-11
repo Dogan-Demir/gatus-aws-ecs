@@ -21,10 +21,11 @@ gatus
 # config.yaml
 
 # terraform 
-infra/.terraform/
-*.tfstate
-*.tfstate.*
 
 app/.examples/
+
+**/.terraform/
+*.tfstate
+*.tfstate.*
 # personal notes
 IMPROVEMENTS.md

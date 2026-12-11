@@ -1,23 +1,29 @@
+data "terraform_remote_state" "bootstrap" {
+  backend = "s3"
+  config = {
+    bucket = "dogan-gatus-terraform-state"
+    key    = "bootstrap/terraform.tfstate"
+    region = "eu-west-2"
+  }
+}
+
+
 module "vpc" {
-  source   = "./modules/vpc"
+  source   = "../modules/vpc"
   vpc_cidr = var.vpc_cidr
   azs      = var.azs
 }
 
 module "security_groups" {
-  source = "./modules/security_groups"
+  source = "../modules/security_groups"
   vpc_id = module.vpc.vpc_id
 }
-module "ecr" {
-  source    = "./modules/ecr"
-  repo_name = var.repo_name
-}
+
 module "ecs" {
-  source             = "./modules/ecs"
-  subnet_a           = module.vpc.subnet_a_id
-  subnet_b           = module.vpc.private_subnet_ids
+  source             = "../modules/ecs"
+  subnet_ids         = module.vpc.private_subnet_ids
   ecs_sg             = module.security_groups.ecs_sg_id
-  ecr_repo           = module.ecr.repo_uri
+  ecr_repo           = data.terraform_remote_state.bootstrap.outputs.ecr_url
   memory_amount      = var.memory_amount
   cpu_amount         = var.cpu_amount
   service_name       = var.service_name
@@ -28,18 +34,12 @@ module "ecs" {
   target_group_arn   = module.gatus-alb.target_group_arn
 }
 module "gatus-alb" {
-  source          = "./modules/alb"
+  source          = "../modules/alb"
   alb_sg_id       = module.security_groups.alb_sg_id
-  subnets_id      = [module.vpc.subnet_a_id, module.vpc.subnet_b_id]
+  subnets_id      = module.vpc.public_subnet_ids
   vpc_id          = module.vpc.vpc_id
-  certificate_arn = module.certificate_gatus.certificate_arn
+  certificate_arn = data.terraform_remote_state.bootstrap.outputs.certificate_arn
 }
-module "certificate_gatus" {
-  source          = "./modules/acm"
-  domain_name     = var.domain_name
-  route53_zone_id = data.aws_route53_zone.main.zone_id
-}
-
 
 
 data "aws_route53_zone" "main" {

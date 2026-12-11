@@ -60,8 +60,4 @@ variable "cluster_name" {
   default = "gatus-cluster"
 }
 
-variable "domain_name" {
-  type    = string
-  default = "gatus.dogandevops.uk"
-}
 
