@@ -1,9 +1,8 @@
-variable "subnet_a" {
-  type = string
+
+variable "subnet_ids" {
+  type = list(string)
 }
-variable "subnet_b" {
-  type = string
-}
+
 variable "ecs_sg" {
   type = string
 }

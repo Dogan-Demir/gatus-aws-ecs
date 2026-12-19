@@ -1,547 +1,210 @@
 # Gatus on AWS ECS
 
-A production-style deployment of [Gatus](https://github.com/TwiN/gatus) on AWS ECS Fargate, provisioned with Terraform and deployed through GitHub Actions.
+A production-style deployment of [Gatus](https://github.com/TwiN/gatus), an open-source uptime monitor, on AWS ECS Fargate. Infrastructure is provisioned with Terraform and deployments run through GitHub Actions, taking the Go source code to a live HTTPS endpoint.
 
-The project takes a Go application from source code to a publicly accessible HTTPS service. Terraform manages the AWS infrastructure, Docker packages the application, Amazon ECR stores the container images, and GitHub Actions handles testing, image delivery and ECS deployments.
+The goal was to move away from configuring AWS by hand and build a repeatable workflow where both infrastructure and application changes go through Git.
 
-The main goal was to build and understand the complete path from application code to a running cloud service, rather than manually configuring AWS resources through the console.
+**Live:** https://gatus.dogandevops.uk *(torn down when not in use to save cost)*
+
+**Highlights**
+- ECS tasks in private subnets, with a NAT gateway per availability zone
+- Terraform split into a long-lived bootstrap stack and a destroyable app stack
+- GitHub Actions authenticates to AWS with OIDC, so no stored access keys
+- Images tagged by git commit SHA for traceable deploys
 
 ## Architecture
 
-# image to add
+![Architecture diagram](images/architecture.png)
 
-The AWS infrastructure is built in `eu-west-2` and includes:
+- **Inbound:** A user resolves `gatus.dogandevops.uk` via Route 53. It's an alias record pointing at the ALB, which sits in the public subnets.
+- **TLS:** The ALB terminates HTTPS using the ACM certificate, and all HTTP requests on port 80 are redirected to 443.
+- **To the app:** The ALB forwards traffic to the ECS Fargate tasks on port 8080. The tasks run in private subnets, one per AZ, with no public IPs. The tasks' security group only accepts traffic from the ALB's security group.
+- **Outbound:** The tasks reach the internet (to pull images from ECR, send logs to CloudWatch and reach the sites Gatus monitors) through the NAT gateway in their own AZ, and from there through the Internet Gateway.
+- **Two stacks:** ECR and ACM live in a long-lived bootstrap stack, because they shouldn't be torn down each time. Everything in the VPC (subnets, NATs, ALB, ECS and the DNS record) is in the app stack, which can be destroyed freely.
 
-* Custom VPC
-* Public and private subnets
-* Internet Gateway
-* NAT Gateway
-* Route tables
-* Security groups
-* ECS Fargate cluster and service
-* Application Load Balancer
-* HTTP to HTTPS redirect
-* AWS Certificate Manager certificate
-* Amazon ECR repository
-* CloudWatch log group
-* IAM roles for ECS
-* GitHub Actions OIDC authentication
+## Tech stack
 
-## Live URL
+- **IaC:** Terraform (reusable modules, S3 remote state, separate bootstrap and app stacks)
+- **AWS:** VPC, ECS Fargate, Application Load Balancer, ECR, ACM, Route 53, CloudWatch Logs, IAM
+- **CI/CD:** GitHub Actions with OIDC
+- **Application:** Go ([Gatus](https://github.com/TwiN/gatus))
+- **Container:** multi-stage Docker build, `scratch` final image
 
-When the infrastructure is deployed, the Gatus dashboard is available at:
-
-**https://gatus.dogandevops.uk**
-
-The public endpoint is served through the Application Load Balancer over HTTPS.
-
-The ALB terminates TLS using an ACM certificate and forwards traffic to the Gatus container on port `8080`.
-
-## What I Built
-
-### Infrastructure as Code
-
-The AWS environment is defined using modular Terraform rather than being created manually through the AWS console.
-
-Terraform manages:
-
-* VPC and networking
-* Subnets and routing
-* Security groups
-* ECS cluster
-* ECS task definition
-* ECS service
-* Fargate configuration
-* Application Load Balancer
-* Target group and listeners
-* ACM certificate
-* ECR repository
-* CloudWatch logging
-* IAM roles and policies
-
-The infrastructure can therefore be recreated from the repository rather than depending on a manually configured AWS environment.
-
-### Containerised Go Application
-
-Gatus is packaged as a Docker image and stored in Amazon ECR.
-
-The application is built for the ECS runtime architecture and pushed to ECR using a commit-based image tag.
-
-For example:
+## Repository layout
 
 ```text
-647932856976.dkr.ecr.eu-west-2.amazonaws.com/gatus:<git-sha>
+.
+├── app/                  Gatus source code (Go)
+├── Dockerfile            Multi-stage build
+├── task-definition.json  ECS task definition template used by the pipeline
+├── infra/
+│   ├── bootstrap/        Long-lived: ECR repository, ACM certificate
+│   ├── app/              Destroyable: VPC, NAT gateways, ALB, ECS, DNS record
+│   └── modules/          vpc, security_groups, alb, ecs, acm, ecr
+├── images/               Architecture diagram and screenshots
+└── .github/workflows/
+    ├── terraform.yaml          Applies infra/app on push to main
+    ├── application.yaml        Tests, builds, pushes and deploys the app
+    └── terraform-destroy.yaml  Manually destroys infra/app
 ```
 
-This means deployments can reference a specific image version rather than relying on a mutable `latest` tag.
+## Design decisions & trade-offs
 
-### ECS Fargate
+### Private subnets with a NAT gateway per AZ
 
-The application runs as an ECS service using AWS Fargate.
+The ECS tasks have no public IP, so they can't be reached directly from the internet. The only way in is through the load balancer, which is the only resource that accepts inboud traffic from the internet..
 
-The task definition specifies:
+The tasks still need outbound access to pull images from ECR, send logs to CloudWatch and reach the sites Gatus monitors, so each private subnet routes outbound traffic through a NAT gateway. A NAT gateway only lives in one availability zone, so there is one per AZ. If there were a single NAT in eu-west-2a and that AZ failed, the tasks in eu-west-2b would still be running but would lose all outbound access.
 
-* CPU: `256`
-* Memory: `512 MB`
-* Container port: `8080`
-* Linux
-* `X86_64`
-* CloudWatch logging
-* ECR image
-* ECS task execution role
+The trade-off is cost: two NAT gateways cost roughly double. On a tighter budget I'd use a single NAT gateway and accept that risk, or replace NAT with VPC endpoints for ECR, S3 and CloudWatch, although Gatus would still need NAT to reach external sites.
 
-The ECS service is connected to the Application Load Balancer through an ALB target group.
+### Separate bootstrap stack
 
-### Load Balancing and HTTPS
+The Terraform is split into two stacks, each with its own state file. The bootstrap stack holds the ECR repository and the ACM certificate; everything else (VPC, NAT gateways, ALB, ECS and the DNS record) lives in the app stack.
 
-The Application Load Balancer provides the public entry point for the application.
+Originally everything was in one stack, so every `terraform destroy` also deleted the ECR repository (and every image in it) and the certificate. Each rebuild then meant pushing images again and waiting for a new certificate to validate. These resources are long-lived, cost little or nothing to keep, and the app stack depends on them, so they now live in bootstrap and are applied once.
 
-The listeners are configured so that:
+The app stack reads bootstrap's outputs, the ECR repository URL and the certificate ARN, using a `terraform_remote_state` data source. The destroy pipeline only ever runs against the app stack, so tearing down the environment can no longer touch the images or the certificate.
 
-```text
-HTTP :80
-    ↓
-Redirect
-    ↓
-HTTPS :443
-    ↓
-ECS target group
-    ↓
-Gatus :8080
-```
+### OIDC instead of access keys
 
-AWS Certificate Manager provides the TLS certificate used by the HTTPS listener.
+Storing AWS access keys in GitHub secrets means keeping long-lived credentials that have to be rotated manually, and if they leak, anyone can use them until they're revoked.
 
-### Monitoring
+Instead, GitHub Actions authenticates using OIDC. AWS IAM trusts GitHub as an identity provider, and each workflow run receives a signed token from GitHub, which it exchanges for temporary credentials by assuming an IAM role. The role's trust policy only accepts tokens from this repository, and the credentials expire after about an hour, so there are no stored secrets to leak.
 
-Gatus itself acts as the application's health monitoring dashboard.
+There are two roles, following least privilege. The Terraform role has the broad permissions needed to create and destroy infrastructure. The application role can only push images to ECR, register task definitions and update the ECS service, with `iam:PassRole` limited to the ECS execution role. This keeps deployment permissions separate from infrastructure permissions. One gap remains: the application workflow currently assumes the Terraform role briefly to read an output, which is listed under [What I'd do next](#what-id-do-next).
 
-The ECS container also sends application logs to CloudWatch through the `awslogs` logging driver.
+### Container image
 
-The deployment pipeline performs an external health check against:
+The Dockerfile uses a multi-stage build. The first stage uses `golang:alpine` to download dependencies and compile Gatus into a single static binary (`CGO_ENABLED=0`). The final stage starts from `scratch`, an empty image, and copies in only three things: the binary, the CA certificates Gatus needs to make HTTPS checks, and its config file. The Go toolchain, source code and build tools never reach the final image, which is around 26 MB, compared with 374 MB for the `golang:alpine` base image alone.
 
-```text
-https://gatus.dogandevops.uk/health
-```
+Using `scratch` means there is no shell, package manager or operating system in the image. That keeps it small and removes most of the attack surface: there are far fewer packages to carry vulnerabilities, and nothing for an attacker to work with if the container were compromised. The container also runs as a non-root user (`65532`). The trade-off is debugging: without a shell, you can't exec into the container, so troubleshooting relies on logs.
 
-The health check waits for the new ECS deployment to become available before considering the deployment successful.
-
-## Tech Stack
-
-### Cloud
-
-* AWS
-* ECS Fargate
-* Amazon ECR
-* Application Load Balancer
-* AWS Certificate Manager
-* CloudWatch Logs
-* IAM
-* VPC
-* Route tables
-* Internet Gateway
-* NAT Gateway
-
-### Infrastructure
-
-* Terraform
-* Terraform modules
-* HCL
-
-### Application
-
-* Go
-* Gatus
-* Docker
-
-### CI/CD
-
-* GitHub Actions
-* GitHub Actions OIDC
-* AWS IAM
-* Amazon ECR
-* ECS deployment actions
-
-## Infrastructure
-
-The Terraform configuration is split into modules so that individual infrastructure components have their own responsibility.
-
-The current modules include:
-
-```text
-modules/
-├── alb/
-├── acm/
-├── ecr/
-├── ecs/
-├── security_groups/
-└── vpc/
-```
-
-The root Terraform configuration wires these modules together.
-
-For example, the ECS module receives networking, security group, ECR and ALB values from the other modules rather than hard-coding resource IDs.
-
-This keeps the infrastructure reusable and makes the dependencies between AWS services explicit.
+The build stage is pinned to the machine doing the build (`--platform=$BUILDPLATFORM`), and Go cross-compiles to the target architecture using `TARGETOS` and `TARGETARCH`. On Apple Silicon, this avoids emulating the whole Go build under x86, which had made local builds extremely slow. In the pipeline, GitHub's runners are already x86, so the same Dockerfile builds natively there too.
 
 ## CI/CD
 
-GitHub Actions is responsible for the application delivery process.
+There are three GitHub Actions workflows, all authenticating to AWS through OIDC.
 
-The workflow performs the following stages:
+| Workflow | Trigger | What it does |
+|---|---|---|
+| `terraform.yaml` | Push to `main`, or manual | Runs `terraform init` and `apply` against `infra/app` |
+| `application.yaml` | After `terraform.yaml` succeeds, or manual | Tests, builds, pushes and deploys the application |
+| `terraform-destroy.yaml` | Manual only | Destroys `infra/app` only; the bootstrap stack is never touched |
 
-1. Check out the repository.
-2. Install Terraform.
-3. Authenticate to AWS using GitHub Actions OIDC.
-4. Initialise Terraform.
-5. Retrieve the ECS execution role from Terraform state.
-6. Set up Go.
-7. Run Gatus tests.
-8. Build the Docker image.
-9. Authenticate to Amazon ECR.
-10. Tag the image with the Git commit SHA.
-11. Push the image to ECR.
-12. Render the ECS task definition with the new image.
-13. Deploy the task definition to the ECS service.
-14. Wait for the application to become available.
-15. Run an HTTPS health check.
+The application workflow only runs if the Terraform workflow succeeded, so a failed infrastructure change never results in a deployment.
 
-The workflow deliberately does not use long-lived AWS access keys.
-
-Instead, GitHub Actions assumes an AWS IAM role using OpenID Connect.
-
-This means the workflow receives temporary AWS credentials for the deployment rather than storing an AWS access key and secret in GitHub.
-
-## Deployment Flow
-
-A typical application deployment looks like this:
+### Deployment flow
 
 ```text
-Git push
+git push to main
    ↓
-GitHub Actions
+terraform.yaml: apply infra/app
+   ↓
+application.yaml
    ↓
 Go tests
    ↓
 Docker build
    ↓
-ECR authentication
+Push image to ECR, tagged with the git commit SHA
    ↓
-Push image tagged with commit SHA
+Render task definition with the new image
    ↓
-Render ECS task definition
+Register new task definition revision and update the ECS service
    ↓
-Register new task definition revision
+ECS starts new tasks; the ALB sends traffic once they pass health checks
    ↓
-Update ECS service
+Old tasks are drained and stopped
    ↓
-Fargate starts new task
-   ↓
-ALB target becomes healthy
-   ↓
-HTTPS health check
-   ↓
-Deployment complete
+HTTPS health check against /health, with retries
 ```
 
-One of the useful parts of the deployment process was handling the fact that an ECS deployment is not instantaneous.
+Every image is tagged with the commit SHA rather than `latest`, so each running task can be traced back to the exact commit it was built from.
 
-The first version of the health check ran immediately after the ECS deployment and could receive a `503` while the new task was still starting.
+Terraform creates the ECS service with an initial task definition, but the pipeline owns deployments after that. The service uses `ignore_changes` on `task_definition`, so a later `terraform apply` doesn't roll the service back to the original image.
 
-The pipeline was changed to retry the health endpoint until the application became ready.
+### Waiting for the deployment
 
-The final deployment therefore waits for the application rather than assuming that a successful ECS API call means the application is already serving traffic.
+The first version of the pipeline ran the health check immediately after updating the ECS service, and often got a `503`, because the new task was still starting and hadn't yet passed the ALB health checks. A successful ECS API call only means the deployment has started, not that the application is serving traffic. The health check now retries every 10 seconds for up to 12 attempts (about two minutes), so a deployment is only marked as successful once the new version is actually live.
 
-## Security
+## Troubleshooting
 
-The project uses several AWS security mechanisms rather than relying on static credentials.
+A lot of the learning in this project came from things breaking. Some of the issues I worked through:
 
-### GitHub Actions OIDC
+- **Terraform failed in GitHub Actions with no AWS credentials.** The runner had no identity in AWS. Fixed by setting up OIDC and having the workflow assume an IAM role.
 
-GitHub Actions authenticates to AWS through OpenID Connect.
+- **Registering the task definition failed with an access denied error.** The pipeline role was missing `iam:PassRole` for the ECS execution role. Added it, scoped to that one role rather than allowing any role to be passed.
 
-The workflow assumes the deployment role:
+- **ECS tasks failed with `CannotPullContainerError: not found`.** After moving ECR into the bootstrap stack, the repository was new and empty, but ECS was already trying to start tasks. Pushing the image and forcing a new deployment fixed it.
 
-```text
-gatus-application-pipeline
-```
+- **The post-deployment health check returned `503`.** It ran before the new task had passed the ALB health checks. Fixed by retrying the check until the application responds (see [CI/CD](#cicd)).
 
-This avoids storing long-lived AWS credentials in GitHub.
+- **The public hostname returned `NXDOMAIN` straight after deploying.** The new DNS record hadn't propagated yet; it resolved after a short wait.
 
-### IAM Permissions
+- **Every `terraform destroy` deleted the ECR images and the certificate.** Everything lived in one stack. Fixed by splitting long-lived resources into a separate bootstrap stack with its own state.
 
-The GitHub Actions role is given the permissions required to:
+- **Local Docker builds on Apple Silicon took many minutes.** Building for `linux/amd64` meant the whole Go build ran under emulation. Fixed by running the build stage natively and cross-compiling with `TARGETOS`/`TARGETARCH`.
 
-* Register ECS task definitions
-* Update the ECS service
-* Describe ECS services and task definitions
-* Pass the ECS execution role
+- **A push to GitHub was rejected for a 734 MB file.** Terraform's local `.terraform/` provider cache had been committed after the folder restructure. Fixed the `.gitignore` to cover every folder depth and rewrote the unpushed commits without it.
 
-The `iam:PassRole` permission is scoped to the ECS execution role rather than granting unrestricted role passing.
+## Screenshots
 
-### ECS Execution Role
+## What I'd do next
 
-The ECS task definition uses a dedicated execution role.
+These are deliberate gaps. The focus was on getting a secure, end-to-end deployment working first.
 
-This allows ECS to:
+**Security and quality**
+- Scan the container image and Terraform code with Trivy (and Checkov), with results in the GitHub Security tab
+- Run `terraform fmt`, `validate` and `plan` on pull requests, with `apply` gated behind manual approval
+- Have the application pipeline read the execution role ARN with a read-only role, so it never assumes the broader Terraform role
+- Enforce a modern TLS policy on the HTTPS listener
 
-* Pull the private image from ECR
-* Send container logs to CloudWatch
+**Deployment safety**
+- Enable the ECS deployment circuit breaker, so a failing deployment rolls back automatically
+- Use `wait-for-service-stability` on the deploy step, so the pipeline waits for ECS itself as well as the URL
+- Stop the ECR lifecycle policy from eventually expiring the initial `gatus-v2` image that Terraform deploys on a fresh environment
 
-The execution role is separate from the GitHub Actions deployment role.
+**Operations**
+- CloudWatch alarms on unhealthy targets and ALB 5xx errors
+- ECS service auto scaling
+- Separate development and production environments
 
-This separation keeps the responsibilities of the CI/CD identity and the ECS runtime identity distinct.
+**Cost**
+- Run tasks on ARM64 (Graviton), which is cheaper and builds natively on Apple Silicon
+- Add VPC endpoints for ECR, S3 and CloudWatch to cut NAT data charges
 
-### Network Security
+## Running it yourself
 
-Security groups control communication between the load balancer and ECS service.
-
-The application listens on port `8080`, while public traffic enters through the ALB on ports `80` and `443`.
-
-The ALB handles the public HTTPS connection and forwards traffic to the ECS service.
-
-## Project Structure
-
-```text
-.
-├── .github/
-│   └── workflows/
-│       └── application.yaml
-│
-├── app/
-│   ├── Dockerfile
-│   ├── config.yaml
-│   └── ...
-│
-├── infra/
-│   ├── modules/
-│   │   ├── alb/
-│   │   ├── acm/
-│   │   ├── ecr/
-│   │   ├── ecs/
-│   │   ├── security_groups/
-│   │   └── vpc/
-│   │
-│   ├── main.tf
-│   ├── variables.tf
-│   ├── outputs.tf
-│   ├── provider.tf
-│   └── ...
-│
-├── .gitignore
-├── README.md
-└── ...
-```
-
-The application and infrastructure are deliberately separated.
-
-`app/` contains the containerised application.
-
-`infra/` contains the AWS infrastructure.
-
-`.github/workflows/` contains the CI/CD automation.
-
-## Running Locally
-
-Clone the repository:
+### Locally
 
 ```bash
 git clone https://github.com/Dogan-Demir/gatus-aws-ecs.git
 cd gatus-aws-ecs
-```
-
-Run Gatus locally using Go:
-
-```bash
-cd app
-go run .
-```
-
-Or build and run the Docker image:
-
-```bash
 docker build -t gatus .
 docker run --rm -p 8080:8080 gatus
 ```
 
-The application can then be accessed at:
+Then open http://localhost:8080. No AWS account is needed.
 
-```text
-http://localhost:8080
-```
+### On AWS
 
-The local environment does not require AWS, ECS or GitHub Actions.
+Prerequisites: an AWS account, a Route 53 hosted zone for your domain, an S3 bucket for Terraform state, and a GitHub OIDC provider with IAM roles for the pipelines.
 
-## Terraform
-
-Terraform is used to provision the AWS infrastructure.
-
-Initialise Terraform:
-
-```bash
-cd infra
-terraform init
-```
-
-Review the planned infrastructure changes:
-
-```bash
-terraform plan
-```
-
-Apply the infrastructure:
-
-```bash
-terraform apply
-```
-
-Terraform creates the required AWS resources and connects the modules together through their outputs.
-
-The ECS module, for example, receives the ECR repository URI and ALB target group ARN from the relevant modules.
-
-This means the ECS configuration does not need manually copied AWS resource IDs.
-
-## Deployment
-
-Application deployments are handled through GitHub Actions.
-
-A deployment:
-
-1. Builds the application.
-2. Runs the Go tests.
-3. Builds the Docker image.
-4. Tags the image using the Git commit SHA.
-5. Pushes the image to ECR.
-6. Updates the ECS task definition.
-7. Deploys the new revision to the ECS service.
-8. Waits for the service to become available.
-9. Verifies the public HTTPS health endpoint.
-
-The resulting deployment is therefore reproducible from Git rather than requiring manual changes inside the AWS console.
-
-## Destroying Infrastructure
-
-The infrastructure can be removed using Terraform:
-
-```bash
-cd infra
-terraform destroy
-```
-
-This was also used during development to test that the environment could be torn down and recreated successfully.
-
-Testing the destroy and recreate path was important because infrastructure should not depend on resources that were manually created and forgotten outside Terraform.
-
-When using AWS resources such as Fargate, NAT Gateway, ALB and CloudWatch, the environment should be destroyed when it is no longer required to avoid unnecessary costs.
-
-## What I Learned
-
-This project was mainly about understanding how the individual pieces of a cloud deployment fit together.
-
-Some of the key areas I worked through were:
-
-### Terraform
-
-* Building reusable Terraform modules
-* Passing values between modules
-* Managing dependencies between AWS resources
-* Using Terraform outputs
-* Understanding Terraform state
-* Creating IAM resources through Terraform
-* Moving from manually created AWS infrastructure toward Infrastructure as Code
-
-### AWS Networking
-
-* VPC design
-* Public and private subnets
-* Route tables
-* Internet Gateway
-* NAT Gateway
-* Security groups
-* Understanding how traffic reaches an ECS task through an ALB
-
-### ECS
-
-* ECS clusters
-* Fargate task definitions
-* ECS services
-* Task revisions
-* Container ports
-* ALB target groups
-* ECS execution roles
-* Container logging
-* Understanding the difference between an ECS service, task and task definition
-
-### Docker
-
-* Building container images
-* Tagging images
-* Pushing images to ECR
-* Understanding architecture compatibility
-* Running the same container locally and on ECS
-
-### IAM
-
-* ECS execution roles
-* GitHub Actions deployment roles
-* `iam:PassRole`
-* Least-privilege permissions
-* Separating deployment permissions from runtime permissions
-
-### GitHub Actions
-
-* Workflow triggers
-* GitHub Actions environments
-* AWS OIDC authentication
-* Temporary AWS credentials
-* Passing Terraform outputs into later workflow steps
-* Automated Docker builds
-* ECS deployments
-* Deployment health checks and retries
-
-### Troubleshooting
-
-A significant part of the project was dealing with real deployment failures rather than only following a happy path.
-
-For example:
-
-* Terraform initially failed in GitHub Actions because the runner had no AWS credentials.
-* GitHub Actions initially lacked `iam:PassRole` permission when registering the ECS task definition.
-* ECS attempted to pull an image tag that did not exist in ECR.
-* The deployment health check initially ran before the new ECS task was ready and returned `503`.
-* DNS propagation temporarily caused the public hostname to return `NXDOMAIN`.
-
-Working through these failures helped reinforce how the application, container registry, IAM, ECS, load balancer and DNS layers depend on each other.
-
-## Future Improvements
-
-The current platform is intentionally focused on getting a complete deployment pipeline working end-to-end.
-
-Potential improvements include:
-
-* Move ECS tasks fully into private subnets with no public IPs.
-* Tighten security group rules further.
-* Add ECS service auto scaling.
-* Add deployment rollback handling.
-* Add separate development and production environments.
-* Add Terraform formatting and validation checks to CI.
-* Add TFLint and Checkov security scanning.
-* Add container vulnerability scanning with Trivy.
-* Add Terraform remote state with an S3 backend.
-* Add CloudWatch alarms.
-* Add richer Gatus health checks.
-* Add application alerting through Gatus.
-* Add blue/green or rolling deployment strategies.
-* Add a more comprehensive release process.
-
-## Why I Built This
-
-I wanted a project that demonstrated more than simply deploying a Docker container to AWS.
-
-The objective was to understand the full deployment lifecycle:
-
-### IMAGE TO ADD
-
-The project gave me practical experience with the infrastructure and deployment problems that appear between writing an application and actually running it reliably in the cloud.
-
-It also gave me a foundation for going further into AWS, Terraform, Docker, CI/CD and platform engineering.
+1. Apply the bootstrap stack once (ECR and the certificate):
+   ```bash
+   cd infra/bootstrap
+   terraform init && terraform apply
+   ```
+2. Push an initial image to ECR (the ECS service needs one to start).
+3. Apply the app stack, or push to `main` and let the pipeline do it:
+   ```bash
+   cd infra/app
+   terraform init && terraform apply
+   ```
+4. Tear down when finished, either with the `terraform-destroy` workflow or locally:
+   ```bash
+   cd infra/app
+   terraform destroy
+   ```
+   The bootstrap stack is left in place, so images and the certificate survive.

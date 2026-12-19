@@ -32,12 +32,12 @@ jobs:
           aws-region: "eu-west-2"
 
       - name: terraform init
-        working-directory: ./infra
+        working-directory: ./infra/app
         run: terraform init -input=false
 
       - name: get execution role arn
         id: terraform-output
-        working-directory: ./infra
+        working-directory: ./infra/app
         run: echo "execution_role_arn=$(terraform output -raw ecs_execution_role_arn)" >> "$GITHUB_OUTPUT"
 
       - name: configure aws credentials for application

@@ -77,9 +77,9 @@ resource "aws_ecs_service" "gatus-service" {
   desired_count   = var.desired_task_count
   launch_type     = "FARGATE"
   network_configuration {
-    subnets          = [var.subnet_a, var.subnet_b]
+    subnets          = var.subnet_ids
     security_groups  = [var.ecs_sg]
-    assign_public_ip = true
+    assign_public_ip = false
   }
   load_balancer {
     target_group_arn = var.target_group_arn

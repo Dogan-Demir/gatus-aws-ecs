@@ -19,6 +19,10 @@ variable "subnet_b_availability_zone" {
   default = "eu-west-2b"
 }
 
+variable "azs" {
+  type    = list(string)
+  default = ["eu-west-2a", "eu-west-2b"]
+}
 variable "repo_name" {
   type    = string
   default = "gatus"
@@ -56,8 +60,4 @@ variable "cluster_name" {
   default = "gatus-cluster"
 }
 
-variable "domain_name" {
-  type    = string
-  default = "gatus.dogandevops.uk"
-}
 
